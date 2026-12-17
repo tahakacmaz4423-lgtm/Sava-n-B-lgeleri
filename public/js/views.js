@@ -1,6 +1,6 @@
 // Ekranlar ve alt sayfalar
 import {
-  S, $, $$, GET, POST, act, esc, fmt, short, dur, ago, avatar, toast, openSheet, closeSheet, on, emit, now, haptic, floatText,
+  S, $, $$, GET, POST, act, ask, esc, fmt, short, dur, ago, avatar, toast, openSheet, closeSheet, on, emit, now, haptic, floatText,
 } from './lib.js';
 
 const RES = { gold: ['🪙', 'Altın'], oil: ['🛢️', 'Petrol'], ore: ['⛏️', 'Demir'] };
@@ -52,7 +52,7 @@ export async function regionSheet(id) {
             ${r.isHere ? '<span class="tag" style="background:rgba(255,122,24,.25)">📍 Buradasın</span>' : ''}</div>
         </div>
       </div>
-      ${r.locked ? `<div class="card">🔒 <b>Henüz keşfedilmedi.</b><div class="small muted">Bu bölge ${g?.phase}. fazda (${PHASE_NAMES[g?.phase] || ''}) açılacak. Oyuncu sayısı arttıkça yeni topraklar açılır.</div></div>` : ''}
+      ${r.locked ? `<div class="card">🔒 <b>Henüz keşfedilmedi.</b><div class="small muted">Bu bölge ${g?.phase}. fazda (${PHASE_NAMES[g?.phase] || ''}) açılacak. ${S.local ? 'Seviye atladıkça' : 'Oyuncu sayısı arttıkça'} yeni topraklar açılır.</div></div>` : ''}
       ${r.war ? `<div class="card glow"><div class="row between"><b><span class="live"></span> ${r.war.kind === 'revolution' ? 'Devrim' : 'Savaş'} sürüyor</b>
           <span class="small muted">⏱ <span data-until="${r.war.ends_at}"></span></span></div>
           <div style="margin:10px 0">${battleBar(r.war)}</div>
@@ -83,7 +83,7 @@ export async function regionSheet(id) {
         if (ok) { closeSheet(); emit('refresh-world'); }
       }
       if (a === 'declare') {
-        if (!confirm(`${r.name} bölgesine savaş ilan edilsin mi? Bütçeden ${fmt(S.me.config.warMoney)}💵 ve ${S.me.config.warOil}🛢️ harcanır.`)) return;
+        if (!await ask(`${r.name} bölgesine savaş ilan edilsin mi? Bütçeden ${fmt(S.me.config.warMoney)}💵 ve ${S.me.config.warOil}🛢️ harcanır.`, 'Savaş ilan et', true)) return;
         const ok = await act(b, () => POST('/state/war', { regionId: id }), 'Savaş ilan edildi! ⚔️');
         if (ok) { emit('refresh-world'); warSheet(ok.warId); }
       }
@@ -196,7 +196,7 @@ export function mapHud(world) {
   const me = S.me;
   const next = world.nextPhase;
   return `
-    <div class="chip">🌍 <b>Faz ${world.phase}</b> · ${esc(PHASE_NAMES[world.phase])}${next ? ` · <span class="muted">sonraki: ${fmt(world.players)}/${fmt(next.players)} oyuncu</span>` : ''}</div>
+    <div class="chip">🌍 <b>Faz ${world.phase}</b> · ${esc(PHASE_NAMES[world.phase])}${next ? ` · <span class="muted">${next.level ? `sonraki faz: Sv.${next.level}` : `sonraki: ${fmt(world.players)}/${fmt(next.players)} oyuncu`}</span>` : ''}</div>
     <div class="chip">🟢 ${fmt(world.online)} çevrimiçi</div>
     ${me?.travel ? `<div class="chip">🧭 ${esc(me.travel.name)} · <span data-until="${me.travel.until}" data-done="vardın"></span></div>` : ''}
     ${world.wars.length ? `<div class="chip" style="border-color:rgba(255,61,84,.5)"><span class="live"></span> ${world.wars.length} aktif savaş</div>` : ''}`;
@@ -350,7 +350,7 @@ export async function renderPolitics(el) {
     if (a === 'candidate' && await act(b, () => POST('/state/candidate'), 'Artık adaysın 🎤')) renderPolitics(el);
     if (a === 'tax' && await act(b, () => POST('/state/tax', { tax: Number($('#taxR', el).value) }), 'Vergi oranı güncellendi')) renderPolitics(el);
     if (a === 'revolution') {
-      if (!confirm('Devrim başlatılsın mı? Herkes bir tarafı seçip savaşacak.')) return;
+      if (!await ask('Devrim başlatılsın mı? Herkes bir tarafı seçip savaşacak.', 'Devrimi başlat', true)) return;
       const r = await act(b, () => POST('/revolution'), 'Devrim başladı! 🔥');
       if (r) { emit('refresh-world'); warSheet(r.warId); }
     }
@@ -402,8 +402,13 @@ export async function renderProfile(el) {
         <div class="list">${rank.map((x, i) => `<div class="item"><b class="muted" style="width:22px">${i + 1}</b>${avatar(x.name, x.color)}
           <div class="grow"><b class="ellipsis">${esc(x.name)}</b><div class="small muted"><span class="dot" style="background:${esc(x.state_color || '#3a4256')};width:8px;height:8px"></span> ${esc(x.region_name)}</div></div>
           <b>${rankBy === 'level' ? `Sv.${x.level}` : rankBy === 'dmg' ? short(x.total_dmg) : `${short(x.money)}💵`}</b></div>`).join('')}</div></div>
-      <div class="row"><button class="btn ghost grow" id="installBtn" ${S.installPrompt ? '' : 'hidden'}>📲 Ana ekrana ekle</button>
-        <button class="btn ghost grow" data-act="logout">Çıkış yap</button></div>
+      ${S.local ? `<div class="card stack"><h3 style="margin:0">Tek oyunculu deneme</h3>
+        <div class="small muted">Dünya bu cihazda çalışıyor; diğer oyuncular bot. ${S.local.canSave ? 'İlerlemen bu tarayıcıda kayıtlı.' : 'Bu tarayıcı kayıt tutmaya izin vermiyor; sayfa kapanınca ilerleme kaybolur.'}</div>
+        <label class="f">Oyun hızı</label>
+        <div class="seg" id="speedSeg">${S.local.speeds.map((x) => `<button data-speed="${x.v}" class="${x.v === S.local.speed() ? 'on' : ''}">${x.name}</button>`).join('')}</div>
+        <button class="btn ghost block" data-act="reset">🗑️ Yeni oyun başlat</button></div>`
+    : `<div class="row"><button class="btn ghost grow" id="installBtn" ${S.installPrompt ? '' : 'hidden'}>📲 Ana ekrana ekle</button>
+        <button class="btn ghost grow" data-act="logout">Çıkış yap</button></div>`}
       <div class="small muted center">Savaşın Bölgeleri · harita verisi: Natural Earth</div>
     </div>`;
   el.onclick = async (e) => {
@@ -413,6 +418,12 @@ export async function renderProfile(el) {
     if (r) { el._rankBy = r.dataset.rank; renderProfile(el); }
     if (e.target.id === 'installBtn' && S.installPrompt) { S.installPrompt.prompt(); S.installPrompt = null; }
     if (e.target.closest('[data-act="logout"]')) { await POST('/logout').catch(() => {}); emit('logout'); }
+    const sp = e.target.closest('[data-speed]');
+    if (sp) { S.local.setSpeed(Number(sp.dataset.speed)); toast('Oyun hızı değişti', 'ok'); renderProfile(el); }
+    if (e.target.closest('[data-act="reset"]') && await ask('Bu cihazdaki dünya silinip baştan başlanacak. Emin misin?', 'Sıfırla', true)) {
+      await S.local.reset();
+      location.reload();
+    }
   };
 }
 

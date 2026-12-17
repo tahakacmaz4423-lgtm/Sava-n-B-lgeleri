@@ -1,17 +1,14 @@
-'use strict';
-const path = require('node:path');
+// Oyun denge ayarları. Hem sunucuda hem tarayıcıda (tek oyunculu sürüm) kullanılır.
+const num = (v, d) => (v === undefined || v === null || v === '' || isNaN(+v) ? d : +v);
 
-const num = (v, d) => (v === undefined || v === '' || isNaN(+v) ? d : +v);
-
-// GAME_SPEED > 1 bütün süreleri kısaltır (test/demo için). Örn: GAME_SPEED=10
-const SPEED = Math.max(0.1, num(process.env.GAME_SPEED, 1));
+// env: ortam değişkenleri (sunucu) ya da ayarlar (tarayıcı)
+export function makeConfig(env = {}) {
+// GAME_SPEED > 1 bütün süreleri kısaltır. Örn: GAME_SPEED=10
+const SPEED = Math.max(0.1, num(env.GAME_SPEED, 1));
 const sec = (s) => Math.max(1000, Math.round((s * 1000) / SPEED));
 
-module.exports = {
-  PORT: num(process.env.PORT, 3000),
-  HOST: process.env.HOST || '0.0.0.0',
-  DB_PATH: process.env.DB_PATH || path.join(__dirname, '..', 'data', 'game.db'),
-  WORLD_SEED: num(process.env.WORLD_SEED, 1923),
+return {
+  WORLD_SEED: num(env.WORLD_SEED, 1923),
   SPEED,
 
   TICK_MS: 5000,
@@ -39,8 +36,11 @@ module.exports = {
   TRAVEL_MONEY_PER_KM: 0.2,
 
   // Harita fazları: bu kadar oyuncuya ulaşınca sıradaki faz açılır (örn. "0,30,100,300")
-  PHASE_PLAYERS: (process.env.PHASE_PLAYERS || '0,30,100,300').split(',').map(Number),
-  ADMIN_KEY: process.env.ADMIN_KEY || '',
+  PHASE_PLAYERS: String(env.PHASE_PLAYERS || '0,30,100,300').split(',').map(Number),
+  // 'players': gerçek oyuncu sayısına göre; 'level': en yüksek insan oyuncunun seviyesine göre (tek oyunculu test)
+  PHASE_MODE: env.PHASE_MODE || 'players',
+  PHASE_LEVELS: String(env.PHASE_LEVELS || '0,6,12,18').split(',').map(Number),
+  BOTS: num(env.BOTS, 0),
 
   // Savaş
   WAR_MS: sec(30 * 60),
@@ -59,9 +59,10 @@ module.exports = {
   DEFENSE_MAX: 10,
 
   // Yapay zekâ devletleri
-  AI_ENABLED: process.env.AI_WARS !== '0',
+  AI_ENABLED: String(env.AI_WARS ?? '1') !== '0',
   AI_WAR_EVERY_MS: sec(15 * 60),
   PASSIVE_INCOME_EVERY_MS: sec(60),
 
   sec,
 };
+}

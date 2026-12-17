@@ -12,8 +12,9 @@ async function showAuth() {
   ['#topbar', '#main', '#nav', '#chatBtn'].forEach((s) => $(s).classList.add('hidden'));
   const el = $('#auth');
   el.classList.remove('hidden');
-  let mode = 'register';
+  let mode = S.local ? 'local' : 'register';
   let regions = [];
+  let speed = 5;
   try { regions = (await GET('/start-regions')).regions; } catch { /* yoksay */ }
   const groups = new Map();
   for (const r of regions) { if (!groups.has(r.state_name)) groups.set(r.state_name, []); groups.get(r.state_name).push(r); }
@@ -23,20 +24,36 @@ async function showAuth() {
         <div><div class="logo">Savaşın<br><span>Bölgeleri</span></div>
           <div class="muted">Gerçek dünya haritasında çalış, güçlen, seçim kazan, savaş ilan et. Topraklar oyuncular arttıkça açılır.</div></div>
         <div class="feature-list"><div>🗺️ 800+ gerçek bölge</div><div>⚔️ Canlı savaşlar</div><div>🗳️ Seçim &amp; devrim</div><div>🏭 Fabrika &amp; ekonomi</div></div>
-        <div class="seg"><button data-m="register" class="${mode === 'register' ? 'on' : ''}">Kayıt ol</button><button data-m="login" class="${mode === 'login' ? 'on' : ''}">Giriş yap</button></div>
+        ${S.local ? '<div class="card small">🧪 <b>Tek oyunculu deneme sürümü.</b> Dünya bu cihazda çalışır; diğer oyuncular bot. Çok oyunculu sürüm sunucuya kurulunca gelecek.</div>'
+    : `<div class="seg"><button data-m="register" class="${mode === 'register' ? 'on' : ''}">Kayıt ol</button><button data-m="login" class="${mode === 'login' ? 'on' : ''}">Giriş yap</button></div>`}
         <form id="authForm" class="stack">
-          <input type="text" name="name" placeholder="Kullanıcı adı" autocomplete="username" required minlength="3" maxlength="20">
-          <input type="password" name="pass" placeholder="Şifre" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" required minlength="6">
-          ${mode === 'register' && regions.length ? `<div><label class="f">Başlangıç bölgen</label><select name="regionId">
+          <input type="text" id="authName" name="name" placeholder="${S.local ? 'Oyuncu adın' : 'Kullanıcı adı'}" autocomplete="username" required minlength="3" maxlength="20">
+          ${S.local ? '' : `<input type="password" name="pass" placeholder="Şifre" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" required minlength="6">`}
+          ${S.local ? `<div><label class="f">Oyun hızı</label><div class="seg" id="spSeg">${S.local.speeds.map((x) => `<button type="button" data-sp="${x.v}" class="${x.v === speed ? 'on' : ''}">${x.name}</button>`).join('')}</div>
+            <div class="small muted" id="spNote" style="margin:6px 2px 0">${S.local.speeds.find((x) => x.v === speed).note}</div></div>` : ''}
+          ${mode !== 'login' && regions.length ? `<div><label class="f">Başlangıç bölgen</label><select name="regionId">
             ${[...groups].map(([st, list]) => `<optgroup label="${esc(st)}">${list.map((r) => `<option value="${r.id}" ${r.name === 'İstanbul' ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</optgroup>`).join('')}
           </select></div>` : ''}
-          <button class="btn primary block" style="padding:14px">${mode === 'register' ? 'Dünyaya katıl' : 'Giriş yap'}</button>
+          <button class="btn primary block" style="padding:14px">${mode === 'login' ? 'Giriş yap' : 'Dünyaya katıl'}</button>
         </form>
       </div>`;
     el.querySelectorAll('[data-m]').forEach((b) => { b.onclick = () => { mode = b.dataset.m; draw(); }; });
+    el.querySelectorAll('[data-sp]').forEach((b) => {
+      b.onclick = () => {
+        speed = Number(b.dataset.sp);
+        el.querySelectorAll('[data-sp]').forEach((x) => x.classList.toggle('on', x === b));
+        $('#spNote').textContent = S.local.speeds.find((x) => x.v === speed).note;
+      };
+    });
     $('#authForm').onsubmit = async (e) => {
       e.preventDefault();
       const f = new FormData(e.target);
+      if (S.local) {
+        const btn = e.target.querySelector('button.primary');
+        const ok = await act(btn, () => S.local.newPlayer({ name: f.get('name'), regionId: Number(f.get('regionId')) || undefined, speed }));
+        if (ok) { el.classList.add('hidden'); start(); }
+        return;
+      }
       const body = { name: f.get('name'), pass: f.get('pass'), regionId: Number(f.get('regionId')) || undefined };
       const r = await act(e.target.querySelector('button'), () => POST(mode === 'register' ? '/register' : '/login', body));
       if (r?.token) {
@@ -119,35 +136,40 @@ on('refresh-world', () => { refreshWorld(); refreshMe(); });
 on('focus-region', (id) => { showTab('map'); setTimeout(() => { map.focus(id, 60, 30); map.select(id); }, 50); });
 
 // ---------- Canlı bağlantı ----------
-function connectStream() {
-  es?.close();
-  es = new EventSource(`/api/stream?token=${encodeURIComponent(S.token)}`);
-  es.addEventListener('event', (e) => {
-    const ev = JSON.parse(e.data);
-    if (ev.personal) { toast(`${ev.icon} ${ev.text}`, 'ok'); refreshMe(); }
-    else if (/savaş açtı|devrim|fethetti|kuruldu|kazandı|keşfedildi/.test(ev.text)) toast(`${ev.icon} ${ev.text}`);
-  });
-  let mapTimer = null;
-  es.addEventListener('map', () => {
+// Sunucudan (SSE) ya da tarayıcı içi motordan gelen canlı olaylar
+let mapTimer = null;
+function onServerEvent(type, data) {
+  if (!S.me) return;
+  if (type === 'event') {
+    if (data.personal) { toast(`${data.icon} ${data.text}`, 'ok'); setTimeout(refreshMe, 50); }
+    else if (/savaş açtı|devrim|fethetti|kuruldu|kazandı|keşfedildi/.test(data.text)) toast(`${data.icon} ${data.text}`);
+  } else if (type === 'map') {
     clearTimeout(mapTimer);
     mapTimer = setTimeout(() => { refreshWorld(); if (S.tab === 'war') showTab('war'); }, 400);
-  });
-  es.addEventListener('war', (e) => emit('war', JSON.parse(e.data)));
-  es.addEventListener('chat', (e) => {
-    const m = JSON.parse(e.data);
-    emit('chat', m);
+  } else if (type === 'war') {
+    emit('war', data);
+  } else if (type === 'chat') {
+    emit('chat', data);
     if (!sheetOpen() || !$('#chList')) {
       unreadChat++;
       $('#chatBadge').textContent = unreadChat > 99 ? '99+' : unreadChat;
       $('#chatBadge').classList.remove('hidden');
     }
-  });
+  }
+}
+
+function connectStream() {
+  if (S.local) return;
+  es?.close();
+  es = new EventSource(`api/stream?token=${encodeURIComponent(S.token)}`);
+  for (const type of ['event', 'map', 'war', 'chat']) es.addEventListener(type, (e) => onServerEvent(type, JSON.parse(e.data)));
   es.onerror = () => { /* tarayıcı otomatik yeniden bağlanır */ };
 }
 on('chat-read', () => { unreadChat = 0; $('#chatBadge').classList.add('hidden'); });
 
 // ---------- Başlat ----------
 async function start() {
+  S.local?.start();
   try { setMe(await GET('/me')); } catch { return showAuth(); }
   ['#topbar', '#main', '#nav', '#chatBtn'].forEach((s) => $(s).classList.remove('hidden'));
   const main = $('#main');
@@ -189,6 +211,41 @@ async function start() {
 }
 
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installPrompt = e; });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
-if (S.token) start(); else showAuth();
+// ---------- Açılış: sunucu varsa çok oyunculu, yoksa tarayıcı içi tek oyunculu ----------
+async function hasServer() {
+  if (location.hash === '#tek') return false;
+  try {
+    const ctl = new AbortController();
+    setTimeout(() => ctl.abort(), 4000);
+    const r = await fetch('api/world', { signal: ctl.signal });
+    return r.ok && (r.headers.get('content-type') || '').includes('json');
+  } catch { return false; }
+}
+
+async function boot() {
+  const loading = document.createElement('div');
+  loading.className = 'loading';
+  loading.innerHTML = '<div><div class="logo">Savaşın<br><span>Bölgeleri</span></div><div class="muted" id="loadMsg">Dünya yükleniyor…</div><div class="bar"><div id="loadBar" style="width:10%"></div></div></div>';
+  document.body.appendChild(loading);
+  const step = (msg, pct) => { $('#loadMsg').textContent = msg; $('#loadBar').style.width = `${pct}%`; };
+  try {
+    if (await hasServer()) {
+      try { navigator.serviceWorker?.register('sw.js').catch(() => {}); } catch { /* izin yok */ }
+      loading.remove();
+      return S.token ? start() : showAuth();
+    }
+    step('Harita indiriliyor…', 25);
+    const MAP = await loadGeo();
+    step('Oyun motoru yükleniyor…', 55);
+    const { bootLocal } = await import('./local.js');
+    let pct = 60;
+    S.local = await bootLocal({ MAP, onEvent: onServerEvent, onProgress: (m) => step(m, (pct = Math.min(95, pct + 12))) });
+    loading.remove();
+    if (S.local.hasPlayer()) start(); else showAuth();
+  } catch (e) {
+    console.error(e);
+    step(`Yüklenemedi: ${e.message}`, 100);
+  }
+}
+boot();

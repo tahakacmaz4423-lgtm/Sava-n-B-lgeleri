@@ -194,6 +194,11 @@ label.f { display: block; font-size: 12.5px; color: var(--muted); margin: 0 0 6p
 .feed-item { display: flex; gap: 10px; padding: 9px 0; font-size: 14px; }
 .feed-item .ic { width: 30px; height: 30px; border-radius: 10px; background: var(--card2); display: grid; place-items: center; flex: none; }
 .feed-item.personal .ic { background: rgba(255, 122, 24, 0.18); }
+.dialog { position: fixed; inset: 0; z-index: 90; background: rgba(0, 0, 0, 0.55); display: grid; place-items: center; padding: 20px; }
+.dialog-box { width: 100%; max-width: 380px; background: #131b31; border: 1px solid var(--line); border-radius: 18px; padding: 18px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); animation: tin 0.2s ease-out; }
+.loading { position: fixed; inset: 0; z-index: 85; display: grid; place-items: center; text-align: center; padding: 24px; background: var(--bg); }
+.loading .bar { width: 220px; margin: 14px auto 0; }
 .empty { padding: 26px 10px; text-align: center; color: var(--muted); }
 .skeleton { height: 70px; border-radius: var(--radius); background: linear-gradient(90deg, var(--card) 25%, var(--card2) 50%, var(--card) 75%);
   background-size: 200% 100%; animation: sk 1.2s infinite; }

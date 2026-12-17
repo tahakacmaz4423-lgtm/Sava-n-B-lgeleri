@@ -5,7 +5,7 @@ const NS = 'http://www.w3.org/2000/svg';
 
 export async function loadGeo() {
   if (S.geo) return S.geo;
-  const res = await fetch('/data/world.json');
+  const res = await fetch('data/world.json');
   const g = await res.json();
   g.byId = new Map(g.regions.map((r) => [r.id, r]));
   S.geo = g;
@@ -81,7 +81,7 @@ export class WorldMap {
     const from = { ...this.t };
     const t0 = performance.now();
     const step = (t) => {
-      const p = Math.min(1, (t - t0) / ms);
+      const p = Math.max(0, Math.min(1, (t - t0) / ms));
       const e = 1 - (1 - p) ** 3;
       this.t = { k: from.k + (target.k - from.k) * e, x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e };
       this.apply();

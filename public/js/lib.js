@@ -10,7 +10,12 @@ export const on = (type, fn) => { if (!listeners.has(type)) listeners.set(type, 
 export const emit = (type, data) => listeners.get(type)?.forEach((fn) => { try { fn(data); } catch (e) { console.error(e); } });
 
 export async function api(method, path, body) {
-  const res = await fetch(`/api${path}`, {
+  if (S.local) {
+    const data = await S.local.request(method, `/api${path}`, body);
+    if (data.me) setMe(data.me);
+    return data;
+  }
+  const res = await fetch(`api${path}`, {
     method,
     headers: { 'Content-Type': 'application/json', ...(S.token ? { Authorization: `Bearer ${S.token}` } : {}) },
     body: body ? JSON.stringify(body) : undefined,
@@ -73,6 +78,25 @@ export function ago(t) {
 export const initial = (name) => esc((name || '?').slice(0, 1).toLocaleUpperCase('tr-TR'));
 export const avatar = (name, color, size = '') => `<div class="avatar ${size}" style="background:${esc(color)}">${initial(name)}</div>`;
 export const haptic = (p = 15) => { try { navigator.vibrate?.(p); } catch { /* yok */ } };
+
+// ---------- Onay kutusu (sandbox'ta confirm() çalışmaz) ----------
+export function ask(text, okLabel = 'Evet', danger = false) {
+  return new Promise((resolve) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'dialog';
+    wrap.innerHTML = `<div class="dialog-box stack"><div>${esc(text)}</div>
+      <div class="row"><button class="btn ghost grow" data-a="0">Vazgeç</button>
+      <button class="btn ${danger ? 'primary' : 'blue'} grow" data-a="1">${esc(okLabel)}</button></div></div>`;
+    wrap.onclick = (e) => {
+      const b = e.target.closest('[data-a]');
+      if (!b && e.target !== wrap) return;
+      wrap.remove();
+      resolve(b?.dataset.a === '1');
+    };
+    document.body.appendChild(wrap);
+    wrap.querySelector('[data-a="1"]').focus();
+  });
+}
 
 // ---------- Bildirim ----------
 export function toast(msg, type = '') {
