@@ -1,0 +1,20 @@
+{
+  "name": "savasin-bolgeleri",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Telefondan oynanan, gerçek dünya haritasında geçen çok oyunculu strateji oyunu",
+  "main": "server/index.js",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "GAME_SPEED=20 PHASE_PLAYERS=0,3,6,10 node --watch server/index.js",
+    "build:map": "node scripts/build-map.js"
+  },
+  "devDependencies": {
+    "d3-geo": "^3.1.1",
+    "i18n-iso-countries": "^7.14.0",
+    "topojson-client": "^3.1.0",
+    "topojson-server": "^3.0.1",
+    "topojson-simplify": "^3.0.3"
+  }
+}
